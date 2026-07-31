@@ -31,7 +31,17 @@
           "icon": "newspaper"
         }
       ]
-    }
+    },
+    "groups": [
+      {
+        "group": "Getting Started",
+        "pages": [
+          "index",
+          "quickstart",
+          "whatsapp-agent"
+        ]
+      }
+    ]
   },
   "logo": {
     "light": "/logo/light.svg",

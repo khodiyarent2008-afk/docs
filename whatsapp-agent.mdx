@@ -1,0 +1,232 @@
+---
+title: "WhatsApp Agent"
+description: "Build and deploy an AI-powered WhatsApp agent to automate conversations, support, and workflows"
+icon: "whatsapp"
+sidebarTitle: "WhatsApp Agent"
+---
+
+## Overview
+
+The WhatsApp Agent is an AI-powered assistant that connects to the WhatsApp Business API to handle customer conversations, answer questions, qualify leads, and automate repetitive workflows, all in real time.
+
+<CardGroup cols={2}>
+  <Card title="24/7 Automation" icon="clock">
+    Respond instantly to customer messages at any hour without staffing overhead.
+  </Card>
+
+  <Card title="Natural Conversations" icon="comments">
+    Powered by an LLM, the agent understands context and replies naturally.
+  </Card>
+
+  <Card title="Multi-language" icon="language">
+    Supports English, Hindi, Gujarati, and more out of the box.
+  </Card>
+
+  <Card title="CRM Integration" icon="database">
+    Sync conversations, contacts, and leads directly into your CRM.
+  </Card>
+</CardGroup>
+
+## Connection Options
+
+You can connect the WhatsApp Agent using either method:
+
+<CardGroup cols={2}>
+  <Card title="WhatsApp Web" icon="qrcode">
+    Free, no Meta approval needed. Scan a QR code from your phone to link the agent. Best for quick setup, personal numbers, and small teams.
+  </Card>
+
+  <Card title="WhatsApp Cloud API" icon="cloud">
+    Official Meta API. Requires business verification but supports templates, higher limits, and production workloads.
+  </Card>
+</CardGroup>
+
+<Note>
+  This guide focuses on the **WhatsApp Web** connection option using QR-code linking.
+</Note>
+
+## Prerequisites
+
+Before you set up the WhatsApp Agent, make sure you have:
+
+- A phone with WhatsApp installed and an active account
+- Node.js 18 or later on your server
+- A stable internet connection (the session must stay linked)
+- API credentials for your LLM provider (OpenAI, Anthropic, or similar)
+
+## Architecture
+
+```mermaid
+flowchart LR
+    A[Customer] -->|Sends message| B[WhatsApp]
+    B <-->|Linked session| C[WhatsApp Web Client]
+    C -->|Incoming message| D[WhatsApp Agent]
+    D -->|Query| E[LLM Provider]
+    D -->|Read/Write| F[CRM / Database]
+    E -->|Response| D
+    D -->|Reply| C
+    C -->|Delivers message| B
+    B -->|Message| A
+```
+
+The agent runs a headless WhatsApp Web client on your server. When you scan the QR code once, the session is saved locally and the agent can send and receive messages on behalf of that number.
+
+## Setup
+
+<Steps>
+  <Step title="Install the WhatsApp Web library">
+    Install [`whatsapp-web.js`](https://wwebjs.dev/), which drives WhatsApp Web through a headless browser.
+
+    ```bash
+    npm install whatsapp-web.js qrcode-terminal
+    ```
+  </Step>
+  <Step title="Configure environment variables">
+    Create a `.env` file with your LLM key and any optional settings.
+
+    ```bash
+    LLM_API_KEY=sk-xxxxxxxxxxxx
+    SESSION_PATH=./.wwebjs_auth
+    ```
+  </Step>
+  <Step title="Start the agent and scan the QR code">
+    Run the agent. On first launch, a QR code appears in the terminal. Open **WhatsApp on your phone**, go to **Settings \> Linked Devices \> Link a Device**, and scan the code.
+
+    ```bash
+    node agent.js
+    ```
+  </Step>
+  <Step title="Keep the session alive">
+    The session is cached in `SESSION_PATH`. Keep the process running (use PM2, systemd, or Docker) so the linked device stays active. If you sign out from your phone, you must rescan.
+  </Step>
+</Steps>
+
+## Example Implementation
+
+A minimal Node.js agent that connects via WhatsApp Web, sends incoming messages to an LLM, and replies:
+
+```javascript agent.js
+import { Client, LocalAuth } from "whatsapp-web.js";
+import qrcode from "qrcode-terminal";
+import axios from "axios";
+
+const { LLM_API_KEY, SESSION_PATH = "./.wwebjs_auth" } = process.env;
+
+const client = new Client({
+  authStrategy: new LocalAuth({ dataPath: SESSION_PATH }),
+  puppeteer: { args: ["--no-sandbox"] },
+});
+
+// Show QR code on first launch
+client.on("qr", (qr) => {
+  console.log("Scan this QR code with WhatsApp > Linked Devices:");
+  qrcode.generate(qr, { small: true });
+});
+
+client.on("ready", () => {
+  console.log("WhatsApp Agent is connected and ready.");
+});
+
+client.on("authenticated", () => {
+  console.log("Session authenticated and saved.");
+});
+
+// Incoming messages
+client.on("message", async (message) => {
+  if (message.fromMe) return;
+
+  const reply = await generateReply(message.body);
+  await message.reply(reply);
+});
+
+async function generateReply(userText) {
+  const { data } = await axios.post(
+    "https://api.openai.com/v1/chat/completions",
+    {
+      model: "gpt-4o-mini",
+      messages: [
+        { role: "system", content: "You are a helpful WhatsApp assistant." },
+        { role: "user", content: userText },
+      ],
+    },
+    { headers: { Authorization: `Bearer ${LLM_API_KEY}` } }
+  );
+  return data.choices[0].message.content;
+}
+
+client.initialize();
+```
+
+## Configuration
+
+| Variable | Description | Required |
+| --- | --- | --- |
+| `LLM_API_KEY` | API key for your LLM provider | Yes |
+| `SESSION_PATH` | Folder where the linked session is cached | No |
+| `DEFAULT_LANGUAGE` | Fallback language code (e.g. `en`) | No |
+| `HANDOFF_KEYWORD` | Keyword that transfers the chat to a human | No |
+
+<Warning>
+  WhatsApp Web based automation is not officially supported by Meta. Use a dedicated number, avoid bulk or spammy messaging, and follow the [WhatsApp Terms of Service](https://www.whatsapp.com/legal/terms-of-service) to reduce the risk of being banned.
+</Warning>
+
+## Features
+
+<AccordionGroup>
+  <Accordion title="Rich message types">
+    Send text, images, documents, buttons, and list messages using the WhatsApp Cloud API.
+  </Accordion>
+
+  <Accordion title="Human handoff">
+    Route conversations to a live agent when the AI detects frustration or a configured keyword.
+  </Accordion>
+
+  <Accordion title="Session memory">
+    Persist per-user context so the agent remembers earlier messages in the conversation.
+  </Accordion>
+
+  <Accordion title="Analytics">
+    Track message volume, response times, resolution rates, and CSAT.
+  </Accordion>
+</AccordionGroup>
+
+## Best Practices
+
+- Keep replies concise. WhatsApp users expect short, chat-style messages.
+- Always offer a way to reach a human.
+- Only reply to users who message you first to reduce spam risk.
+- Never send unsolicited marketing messages without opt-in.
+- Use a dedicated number, not your personal WhatsApp account.
+- Log every message for audit and compliance.
+
+## Troubleshooting
+
+<AccordionGroup>
+  <Accordion title="QR code does not appear">
+    Delete the `SESSION_PATH` folder and restart the agent. Ensure your terminal supports UTF-8 so the QR renders correctly.
+  </Accordion>
+
+  <Accordion title="Session keeps disconnecting">
+    WhatsApp requires the linked device to sync regularly. Make sure the phone is online at least once every 14 days and that your server has stable internet.
+  </Accordion>
+
+  <Accordion title="Puppeteer fails to launch on the server">
+    On Linux, install Chromium dependencies and run with `--no-sandbox`, or use a Docker image that bundles Chromium.
+  </Accordion>
+
+  <Accordion title="Number gets banned">
+    Reduce message volume, avoid identical messages to many recipients, and only reply to users who messaged you first. Consider migrating to the Cloud API for production traffic.
+  </Accordion>
+</AccordionGroup>
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="whatsapp-web.js docs" icon="book" href="https://wwebjs.dev/guide/">
+    Full reference for the library that powers the WhatsApp Web connection.
+  </Card>
+
+  <Card title="WhatsApp Cloud API" icon="cloud" href="https://developers.facebook.com/docs/whatsapp/cloud-api">
+    Migrate to the official Meta API when you are ready for production scale.
+  </Card>
+</CardGroup>
