@@ -7,7 +7,7 @@ sidebarTitle: "WhatsApp Agent"
 
 ## Overview
 
-The WhatsApp Agent is an AI-powered assistant that connects to the WhatsApp Business API to handle customer conversations, answer questions, qualify leads, and automate repetitive workflows, all in real time.
+The WhatsApp Agent is an AI-powered assistant that connects to WhatsApp to handle customer conversations, answer questions, qualify leads, and automate repetitive workflows, all in real time.
 
 <CardGroup cols={2}>
   <Card title="24/7 Automation" icon="clock">
@@ -52,7 +52,6 @@ Before you set up the WhatsApp Agent, make sure you have:
 - A phone with WhatsApp installed and an active account
 - Node.js 18 or later on your server
 - A stable internet connection (the session must stay linked)
-- API credentials for your LLM provider (OpenAI, Anthropic, or similar)
 
 ## Architecture
 
@@ -81,11 +80,10 @@ The agent runs a headless WhatsApp Web client on your server. When you scan the 
     npm install whatsapp-web.js qrcode-terminal
     ```
   </Step>
-  <Step title="Configure environment variables">
-    Create a `.env` file with your LLM key and any optional settings.
+  <Step title="Configure environment variables (optional)">
+    Create a `.env` file with any optional settings.
 
     ```bash
-    LLM_API_KEY=sk-xxxxxxxxxxxx
     SESSION_PATH=./.wwebjs_auth
     ```
   </Step>
@@ -103,14 +101,13 @@ The agent runs a headless WhatsApp Web client on your server. When you scan the 
 
 ## Example Implementation
 
-A minimal Node.js agent that connects via WhatsApp Web, sends incoming messages to an LLM, and replies:
+A minimal Node.js agent that connects via WhatsApp Web and replies with rule-based responses. No LLM or API key required.
 
 ```javascript agent.js
 import { Client, LocalAuth } from "whatsapp-web.js";
 import qrcode from "qrcode-terminal";
-import axios from "axios";
 
-const { LLM_API_KEY, SESSION_PATH = "./.wwebjs_auth" } = process.env;
+const { SESSION_PATH = "./.wwebjs_auth" } = process.env;
 
 const client = new Client({
   authStrategy: new LocalAuth({ dataPath: SESSION_PATH }),
@@ -131,28 +128,24 @@ client.on("authenticated", () => {
   console.log("Session authenticated and saved.");
 });
 
+// Simple rule-based replies
+const rules = [
+  { match: /^(hi|hello|hey)\b/i, reply: "Hello! How can I help you today?" },
+  { match: /price|cost/i, reply: "Please visit our website for the latest pricing." },
+  { match: /hours|timing/i, reply: "We are open Monday to Saturday, 9 AM to 7 PM." },
+  { match: /human|agent|support/i, reply: "Connecting you to a human agent shortly." },
+];
+
+function generateReply(userText) {
+  const rule = rules.find((r) => r.match.test(userText));
+  return rule ? rule.reply : "Thanks for your message. We will get back to you soon.";
+}
+
 // Incoming messages
 client.on("message", async (message) => {
   if (message.fromMe) return;
-
-  const reply = await generateReply(message.body);
-  await message.reply(reply);
+  await message.reply(generateReply(message.body));
 });
-
-async function generateReply(userText) {
-  const { data } = await axios.post(
-    "https://api.openai.com/v1/chat/completions",
-    {
-      model: "gpt-4o-mini",
-      messages: [
-        { role: "system", content: "You are a helpful WhatsApp assistant." },
-        { role: "user", content: userText },
-      ],
-    },
-    { headers: { Authorization: `Bearer ${LLM_API_KEY}` } }
-  );
-  return data.choices[0].message.content;
-}
 
 client.initialize();
 ```
@@ -161,7 +154,6 @@ client.initialize();
 
 | Variable | Description | Required |
 | --- | --- | --- |
-| `LLM_API_KEY` | API key for your LLM provider | Yes |
 | `SESSION_PATH` | Folder where the linked session is cached | No |
 | `DEFAULT_LANGUAGE` | Fallback language code (e.g. `en`) | No |
 | `HANDOFF_KEYWORD` | Keyword that transfers the chat to a human | No |
@@ -174,7 +166,7 @@ client.initialize();
 
 <AccordionGroup>
   <Accordion title="Rich message types">
-    Send text, images, documents, buttons, and list messages using the WhatsApp Cloud API.
+    Send text, images, documents, and location messages through the WhatsApp Web client.
   </Accordion>
 
   <Accordion title="Human handoff">
