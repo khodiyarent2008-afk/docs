@@ -73,18 +73,20 @@ The agent runs a headless WhatsApp Web client on your server. When you scan the 
 ## Setup
 
 <Steps>
-  <Step title="Install the WhatsApp Web library">
-    Install [`whatsapp-web.js`](https://wwebjs.dev/), which drives WhatsApp Web through a headless browser.
-
-    ```json
-    npm install whatsapp-web.js qrcode-terminal
-    ```
-  </Step>
-  <Step title="Configure environment variables (optional)">
-    Create a `.env` file with any optional settings.
+  <Step title="Install dependencies">
+    Install [`whatsapp-web.js`](https://wwebjs.dev/) to drive WhatsApp Web through a headless browser, `qrcode-terminal` for QR display, and `openai` or your preferred Generative AI SDK.
 
     ```bash
+    npm install whatsapp-web.js qrcode-terminal openai dotenv
+    ```
+  </Step>
+  <Step title="Configure environment variables">
+    Create a `.env` file with your OpenAI API key and optional settings.
+
+    ```bash
+    OPENAI_API_KEY=your_openai_api_key_here
     SESSION_PATH=./.wwebjs_auth
+    SYSTEM_PROMPT="You are a helpful and professional customer support assistant for our business. Keep responses concise and friendly."
     ```
   </Step>
   <Step title="Start the agent and scan the QR code">
@@ -101,13 +103,33 @@ The agent runs a headless WhatsApp Web client on your server. When you scan the 
 
 ## Example Implementation
 
-A minimal Node.js agent that connects via WhatsApp Web and replies with rule-based responses. No LLM or API key required.
+A complete Node.js WhatsApp AI agent with auto-reply powered by Generative AI (OpenAI GPT) and per-chat conversation context memory.
 
 ```javascript agent.js
 import { Client, LocalAuth } from "whatsapp-web.js";
 import qrcode from "qrcode-terminal";
+import OpenAI from "openai";
+import "dotenv/config";
 
-const { SESSION_PATH = "./.wwebjs_auth" } = process.env;
+const {
+  OPENAI_API_KEY,
+  SESSION_PATH = "./.wwebjs_auth",
+  SYSTEM_PROMPT = "You are a helpful and polite WhatsApp assistant. Keep replies concise and formatted for chat.",
+} = process.env;
+
+const openai = new OpenAI({ apiKey: OPENAI_API_KEY });
+
+// Simple in-memory conversation history store
+const conversationHistory = new Map();
+
+function getChatHistory(chatId) {
+  if (!conversationHistory.has(chatId)) {
+    conversationHistory.set(chatId, [
+      { role: "system", content: SYSTEM_PROMPT },
+    ]);
+  }
+  return conversationHistory.get(chatId);
+}
 
 const client = new Client({
   authStrategy: new LocalAuth({ dataPath: SESSION_PATH }),
@@ -121,30 +143,52 @@ client.on("qr", (qr) => {
 });
 
 client.on("ready", () => {
-  console.log("WhatsApp Agent is connected and ready.");
+  console.log("WhatsApp Generative AI Agent is connected and ready.");
 });
 
 client.on("authenticated", () => {
   console.log("Session authenticated and saved.");
 });
 
-// Simple rule-based replies
-const rules = [
-  { match: /^(hi|hello|hey)\b/i, reply: "Hello! How can I help you today?" },
-  { match: /price|cost/i, reply: "Please visit our website for the latest pricing." },
-  { match: /hours|timing/i, reply: "We are open Monday to Saturday, 9 AM to 7 PM." },
-  { match: /human|agent|support/i, reply: "Connecting you to a human agent shortly." },
-];
+// Auto-reply logic using Generative AI (OpenAI API)
+async function generateAIReply(chatId, userMessage) {
+  const history = getChatHistory(chatId);
+  history.push({ role: "user", content: userMessage });
 
-function generateReply(userText) {
-  const rule = rules.find((r) => r.match.test(userText));
-  return rule ? rule.reply : "Thanks for your message. We will get back to you soon.";
+  // Retain system prompt plus up to last 10 messages for context window management
+  if (history.length > 11) {
+    history.splice(1, history.length - 11);
+  }
+
+  try {
+    const response = await openai.chat.completions.create({
+      model: "gpt-4o-mini",
+      messages: history,
+      temperature: 0.7,
+      max_tokens: 300,
+    });
+
+    const aiReply = response.choices[0]?.message?.content?.trim() || "Thank you for reaching out! How can I assist you further?";
+    history.push({ role: "assistant", content: aiReply });
+    return aiReply;
+  } catch (error) {
+    console.error("Error generating AI auto-reply:", error);
+    return "Sorry, I am currently experiencing technical difficulties. Please try again later.";
+  }
 }
 
-// Incoming messages
+// Incoming message handler for auto-reply
 client.on("message", async (message) => {
   if (message.fromMe) return;
-  await message.reply(generateReply(message.body));
+
+  // Handle human handoff trigger
+  if (message.body.trim().toLowerCase() === "human") {
+    await message.reply("Connecting you to a human support agent shortly. Please stand by.");
+    return;
+  }
+
+  const aiReply = await generateAIReply(message.from, message.body);
+  await message.reply(aiReply);
 });
 
 client.initialize();
@@ -154,7 +198,9 @@ client.initialize();
 
 | Variable | Description | Required |
 | --- | --- | --- |
+| `OPENAI_API_KEY` | OpenAI API key used to power Generative AI auto-replies | Yes |
 | `SESSION_PATH` | Folder where the linked session is cached | No |
+| `SYSTEM_PROMPT` | Custom instructions defining the AI agent's role and persona | No |
 | `DEFAULT_LANGUAGE` | Fallback language code (e.g. `en`) | No |
 | `HANDOFF_KEYWORD` | Keyword that transfers the chat to a human | No |
 
